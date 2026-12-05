@@ -143,20 +143,19 @@ includes lowStockThreshold. `INVENTORY_LOW_STOCK_THRESHOLD` is an optional backe
 environment variable: nonnegative safe integer, default 5; zero disables low-stock
 classification. Invalid values fall back to 5. No environment file was changed.
 
-## Phase 5 boundary: checkout is still not transactional
+## Phase 5 checkout integration
 
-`prepareCartForCheckout` reuses current pricing, availability and quantity checks
-and refuses known-invalid carts. Existing order creation uses that snapshot and
-only clears the cart if its version still matches. A concurrent cart edit is kept
-and reported as `cartClearConflict:true`; the customer must review remaining items.
-Neither this helper nor the client disabled button prevents concurrent overselling.
+`prepareCartForCheckout` remains a snapshot-only Phase 4 helper, covered by its existing
+tests. The order controller no longer uses it as a placement mechanism. Phase 5 reuses
+`serializeCart` and cartPricing inside a dedicated transaction service. Stock deduction,
+order insertion and owner/version-checked cart clearing commit together or roll back.
+Accepted snapshots and user-scoped idempotency keys are now mandatory. There is no longer
+a partial-success `cartClearConflict` outcome on the checkout endpoint.
 
-Stock/category/product state can change after validation. Orders are not idempotent,
-stock is not deducted, and order creation/cart clearing are not one transaction.
-Failures or repeated submissions can produce duplicate orders or leave an order
-with a nonempty cart. Phase 5 must implement transactional COD placement, final
-price validation, immutable snapshots, stock deduction and idempotency. Cancellation
-and restocking remain Phase 6. No variant inventory was implemented.
+See CHECKOUT.md for the actual deployment gate: the unique order intent index is missing
+on the audited deployment, so checkout currently returns 503 rather than an unsafe
+nontransactional fallback. No index was created. Real replica-set behavior is Not Verified.
+Cart operations still do not reserve inventory. Cancellation/restocking remain Phase 6.
 
 ## Verification boundaries
 

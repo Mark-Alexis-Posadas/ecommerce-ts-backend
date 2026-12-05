@@ -1,31 +1,45 @@
 import { Request, Response } from 'express';
 import { isValidObjectId } from 'mongoose';
 import Order from '../models/order.model';
-import { orderSchema } from '../validators/orderValidator';
-import { prepareCartForCheckout, cartDependencies, CartError } from '../services/cart.service';
-import { cartError } from './cart.controller';
+import { orderSchema, idempotencyKeySchema } from '../validators/orderValidator';
+import { checkout, CheckoutError } from '../services/checkout.service';
+import { checkoutRepository } from '../services/checkout.repository';
 type AuthRequest = Request;
 export const createOrder = async (req: Request, res: Response) => {
   try {
     const parsed = orderSchema.safeParse(req.body);
-    if (!parsed.success)
-      return res
-        .status(400)
-        .json({ message: 'Invalid input', errors: parsed.error.flatten().fieldErrors });
-    const { stored, cart, orderItems } = await prepareCartForCheckout(req.user!._id);
-    const order = await Order.create({
-      user: req.user!._id,
-      orderItems,
-      ...parsed.data,
-      totalPrice: cart.subtotalCentavos / 100,
-    });
-    const cleared = await cartDependencies.repository.compareSwap(stored, []);
-    return res.status(201).json({ ...order.toObject(), cartClearConflict: !cleared });
+    const key = idempotencyKeySchema.safeParse(req.get('Idempotency-Key'));
+    if (!parsed.success || !key.success)
+      return res.status(400).json({
+        code: 'INVALID_CHECKOUT',
+        message:
+          'Provide valid shipping details, an accepted cart and a UUID Idempotency-Key header.',
+        errors: !parsed.success
+          ? parsed.error.flatten().fieldErrors
+          : { idempotencyKey: ['A UUID key is required'] },
+      });
+    if (!req.user) return res.status(401).json({ message: 'Authentication required' });
+    const { order, replayed } = await checkout(
+      req.user._id,
+      key.data,
+      parsed.data,
+      checkoutRepository,
+    );
+    // Persistence metadata is not part of the public order contract.
+    const response: Partial<typeof order> = { ...order };
+    delete response.checkoutIntentHash;
+    delete response.idempotencyKey;
+    return res.status(replayed ? 200 : 201).json({ ...response, replayed });
   } catch (error) {
-    if (error instanceof CartError) return cartError(res, error);
+    if (error instanceof CheckoutError)
+      return res.status(error.status).json({
+        code: error.code,
+        message: error.message,
+        ...(error.cart ? { cart: error.cart } : {}),
+      });
     return res.status(500).json({
-      code: 'ORDER_ERROR',
-      message: 'Unable to complete the order. Check your order history before retrying.',
+      code: 'CHECKOUT_ERROR',
+      message: 'Unable to confirm checkout. Retry with the same key and details.',
     });
   }
 };

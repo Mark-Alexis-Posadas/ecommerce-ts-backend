@@ -2,6 +2,8 @@ import { categorySchema as inputSchema } from '../validators/catalogValidator';
 import mongoose from 'mongoose';
 const categorySchema = new mongoose.Schema(
   {
+    // A transactional write fence serializes checkout with concurrent category availability edits.
+    checkoutRevision: { type: Number, select: false },
     name: {
       type: String,
       required: true,

@@ -15,11 +15,30 @@ const {
   escapeRegex,
 } = require('../src/validators/catalogValidator');
 const app = require('../src/app').default;
+const { checkoutRepository } = require('../src/services/checkout.repository');
+const { serializeCart } = require('../src/services/cart.service');
 test('catalog validation, pricing, availability and query contracts with isolated persistence', async () => {
   const id = '507f1f77bcf86cd799439011';
   const categoryId = '507f1f77bcf86cd799439012';
   let categoryActive = true;
   let product;
+  checkoutRepository.ready = async () => true;
+  checkoutRepository.findOrder = async () => null;
+  checkoutRepository.read = async () => {
+    const stored = {
+      _id: product._id,
+      user: product._id,
+      __v: 0,
+      items: [{ product: product._id, quantity: 1, price: 150 }],
+    };
+    return {
+      stored,
+      cart: serializeCart(stored, {
+        products: [product.toObject()],
+        activeCategoryIds: categoryActive ? [categoryId] : [],
+      }),
+    };
+  };
   let captured;
   let sort;
   let skipped;
@@ -114,6 +133,7 @@ test('catalog validation, pricing, availability and query contracts with isolate
       method,
       headers: {
         'Content-Type': 'application/json',
+        'Idempotency-Key': crypto.randomUUID(),
         ...(auth ? { Authorization: 'Bearer ' + token } : {}),
       },
       ...(body ? { body: JSON.stringify(body) } : {}),
@@ -191,6 +211,11 @@ test('catalog validation, pricing, availability and query contracts with isolate
             phone: '1234567890',
           },
           paymentMethod: 'COD',
+          acceptedCart: {
+            cartId: id,
+            version: 0,
+            items: [{ productId: id, quantity: 1, unitPriceCentavos: 15000 }],
+          },
         })
       ).status,
       409,

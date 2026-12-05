@@ -73,5 +73,6 @@ files so individual repositories remain self-contained.
 - Use npm run typecheck, npm run lint and npm test in this directory. ESLint checks TypeScript,
   Node tests and tooling configuration with Prettier compatibility. No backend build script exists.
 - Read CART_INVENTORY.md, CATALOG.md and AUTHENTICATION.md before changing those business flows.
-- Cart validation does not reserve/deduct inventory. Transactional checkout requires separate approval.
+- Cart validation does not reserve/deduct inventory. Read CHECKOUT.md before editing transactional
+  checkout; index deployment and real-database test writes still require explicit approval.
 - Never run provisioning, password reset, migration or index commands as part of routine verification.
